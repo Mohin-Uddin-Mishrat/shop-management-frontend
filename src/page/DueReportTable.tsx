@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useGetDueReportQuery } from '../redux/api/dashboard/dashBoardApi';
 
 // Define types
 interface DueSale {
@@ -22,13 +22,6 @@ interface DueReportData {
   totalPages: number;
 }
 
-interface DueReportApiResponse {
-  statusCode: number;
-  success: boolean;
-  message: string;
-  data: DueReportData;
-}
-
 interface Filters {
   startDate: string;
   endDate: string;
@@ -36,19 +29,12 @@ interface Filters {
 }
 
 const DueReportTable: React.FC = () => {
-  const [dueSales, setDueSales] = useState<DueSale[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [pagination, setPagination] = useState({
-    page: 1,
-    totalPages: 1,
-    totalDueCount: 0
-  });
   const [filters, setFilters] = useState<Filters>({
     startDate: '',
     endDate: '',
     productId: ''
   });
+  const [page, setPage] = useState(1);
 
   // Initialize dates to current year if not set
   useEffect(() => {
@@ -62,36 +48,28 @@ const DueReportTable: React.FC = () => {
     }));
   }, []);
 
-  // Fetch due report data
-  const fetchDueReport = async () => {
-    setLoading(true);
-    try {
-      const params = {
-        startDate: filters.startDate,
-        endDate: filters.endDate,
-        productId: filters.productId || undefined,
-        page: pagination.page,
-        pageSize: 10 // Fixed page size per API design
-      };
-
-      // Replace with your actual API endpoint
-      const response = await axios.get<DueReportApiResponse>('http://localhost:5000/product/getDueWithPagination', { params });
-      
-      if (response.data.success) {
-        setDueSales(response.data.data.sales);
-        setPagination({
-          page: response.data.data.page,
-          totalPages: response.data.data.totalPages,
-          totalDueCount: response.data.data.totalDueCount
-        });
-      }
-    } catch (err) {
-      setError('Failed to fetch due report');
-      console.error('Error fetching due report:', err);
-    } finally {
-      setLoading(false);
-    }
+  // Format date for API (YYYY-MM-DD)
+  const formatDateForAPI = (dateString: string): string => {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    return date.toISOString().split('T')[0];
   };
+
+  // Build query parameters
+  const queryParams = {
+    serviceName: filters.productId || undefined,
+    date: filters.startDate && filters.endDate 
+      ? `${formatDateForAPI(filters.startDate)}_${formatDateForAPI(filters.endDate)}`
+      : undefined,
+    page: page,
+    pageSize: 10
+  };
+
+  // Fetch data using RTK Query
+  const { data, isLoading, error, refetch } = useGetDueReportQuery(queryParams, {
+    skip: !filters.startDate || !filters.endDate, // Don't fetch if dates are not set
+    refetchOnMountOrArgChange: true
+  });
 
   // Handle filter changes
   const handleFilterChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -100,30 +78,34 @@ const DueReportTable: React.FC = () => {
       ...prev,
       [name]: value
     }));
+    setPage(1); // Reset to first page when filters change
   };
 
   // Handle pagination
   const handlePageChange = (newPage: number) => {
-    if (newPage >= 1 && newPage <= pagination.totalPages) {
-      setPagination(prev => ({ ...prev, page: newPage }));
+    if (newPage >= 1 && newPage <= (data?.data?.totalPages || 1)) {
+      setPage(newPage);
     }
   };
 
   // Handle search/apply filters
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setPagination(prev => ({ ...prev, page: 1 }));
-    fetchDueReport();
+    setPage(1);
+    refetch(); // Force refetch with new parameters
   };
 
   // Reset filters
   const resetFilters = () => {
+    const currentDate = new Date();
+    const currentYear = currentDate.getFullYear();
+    
     setFilters({
-      startDate: '',
-      endDate: '',
+      startDate: `${currentYear}-01-01`,
+      endDate: `${currentYear}-12-31`,
       productId: ''
     });
-    setPagination(prev => ({ ...prev, page: 1 }));
+    setPage(1);
   };
 
   // Format date for display
@@ -141,19 +123,12 @@ const DueReportTable: React.FC = () => {
     }).format(amount);
   };
 
-  // Load data on component mount and when pagination changes
-  useEffect(() => {
-    fetchDueReport();
-  }, [pagination.page]);
+  // Extract data from RTK Query response
+  const dueSales = data?.data?.sales || [];
+  const totalDueCount = data?.data?.totalDueCount || 0;
+  const totalPages = data?.data?.totalPages || 1;
 
-  // Re-fetch when filters change
-  useEffect(() => {
-    if (filters.startDate && filters.endDate) {
-      fetchDueReport();
-    }
-  }, [filters]);
-
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="flex justify-center items-center h-64">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-blue-500"></div>
@@ -164,7 +139,7 @@ const DueReportTable: React.FC = () => {
   if (error) {
     return (
       <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-        {error}
+        Failed to fetch due report. Please try again.
       </div>
     );
   }
@@ -234,7 +209,7 @@ const DueReportTable: React.FC = () => {
       <div className="mb-6">
         <div className="bg-gray-800 p-4 rounded-lg">
           <h3 className="text-sm font-medium text-gray-400 mb-1">Total Outstanding Dues</h3>
-          <p className="text-2xl font-bold">{pagination.totalDueCount}</p>
+          <p className="text-2xl font-bold">{totalDueCount}</p>
         </div>
       </div>
 
@@ -273,32 +248,32 @@ const DueReportTable: React.FC = () => {
       </div>
 
       {/* Pagination */}
-      {pagination.totalPages > 1 && (
+      {totalPages > 1 && (
         <div className="mt-6 flex items-center justify-between">
           <div className="text-sm text-gray-400">
-            Showing {(pagination.page - 1) * 10 + 1} to {Math.min(pagination.page * 10, pagination.totalDueCount)} of {pagination.totalDueCount} entries
+            Showing {(page - 1) * 10 + 1} to {Math.min(page * 10, totalDueCount)} of {totalDueCount} entries
           </div>
           <div className="flex items-center space-x-2">
             <button
-              onClick={() => handlePageChange(pagination.page - 1)}
-              disabled={pagination.page === 1}
-              className={`px-3 py-1 rounded ${pagination.page === 1 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600'}`}
+              onClick={() => handlePageChange(page - 1)}
+              disabled={page === 1}
+              className={`px-3 py-1 rounded ${page === 1 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600'}`}
             >
               Previous
             </button>
-            {[...Array(pagination.totalPages)].map((_, i) => (
+            {[...Array(totalPages)].map((_, i) => (
               <button
                 key={i + 1}
                 onClick={() => handlePageChange(i + 1)}
-                className={`px-3 py-1 rounded ${pagination.page === i + 1 ? 'bg-blue-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}
+                className={`px-3 py-1 rounded ${page === i + 1 ? 'bg-blue-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}
               >
                 {i + 1}
               </button>
             ))}
             <button
-              onClick={() => handlePageChange(pagination.page + 1)}
-              disabled={pagination.page === pagination.totalPages}
-              className={`px-3 py-1 rounded ${pagination.page === pagination.totalPages ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600'}`}
+              onClick={() => handlePageChange(page + 1)}
+              disabled={page === totalPages}
+              className={`px-3 py-1 rounded ${page === totalPages ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600'}`}
             >
               Next
             </button>

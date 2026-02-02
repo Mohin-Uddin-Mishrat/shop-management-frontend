@@ -1,61 +1,89 @@
+// components/card.tsx
+import React from 'react';
 
-export const DashboardCards = () => {
-    const data :any = {
-    totalSalesMoney: 1735.44,
-    totalSaleQuantity: 56,
-    totalProfit: 588,
-    totalDues: 140,
-    totalPurchaseQuantity: 2300,
-    totalPurchasesMoney: 59777,
+interface DashboardCardsProps {
+  totalSalesMoney?: number;
+  totalSaleQuantity?: number;
+  totalPurchaseQuantity?: number;
+  totalProfit?: number;
+  totalDues?: number;
+  totalPurchasesMoney?: number;
+}
+
+export const DashboardCards: React.FC<DashboardCardsProps> = ({
+  totalSalesMoney = 0,
+  totalSaleQuantity = 0,
+  totalPurchaseQuantity = 0,
+  totalProfit = 0,
+  totalDues = 0,
+  totalPurchasesMoney = 0,
+}) => {
+  const formatCurrency = (amount: number): string => {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD'
+    }).format(amount);
   };
 
+  const cards = [
+    {
+      title: "Total Sales",
+      value: formatCurrency(totalSalesMoney),
+      icon: "💰",
+      color: "from-green-500 to-emerald-600"
+    },
+    {
+      title: "Total Purchases",
+      value: formatCurrency(totalPurchasesMoney),
+      icon: "🛒",
+      color: "from-blue-500 to-indigo-600"
+    },
+    {
+      title: "Total Profit",
+      value: formatCurrency(totalProfit),
+      icon: "📈",
+      color: "from-purple-500 to-pink-600"
+    },
+    {
+      title: "Total Dues",
+      value: formatCurrency(totalDues),
+      icon: "💳",
+      color: "from-red-500 to-orange-600"
+    },
+    {
+      title: "Sales Qty",
+      value: totalSaleQuantity.toLocaleString(),
+      icon: "📦",
+      color: "from-yellow-500 to-amber-600"
+    },
+    {
+      title: "Purchase Qty",
+      value: totalPurchaseQuantity.toLocaleString(),
+      icon: "📥",
+      color: "from-cyan-500 to-teal-600"
+    }
+  ];
+
   return (
-    <div className="flex gap-4 py-4">
-      {/* Sales Card */}
-      <div className="bg-gray-800 rounded-xl p-5 w-full  flex-1">
-        <div className="flex justify-between items-start mb-4">
-          <h3 className="text-white text-lg font-semibold">Sales</h3>
-          <span className="text-gray-100 text-sm">Total</span>
-        </div>
-
-        <div className="space-y-3">
-          <div className="flex justify-between text-white">
-            <span>Total Sales</span>
-            <span className="font-bold">${data.totalSalesMoney?.toFixed(2) || '0.00'}</span>
-          </div>
-          <div className="flex justify-between text-white">
-            <span>Quantity Sold</span>
-            <span className="font-bold">{data.totalSaleQuantity || 0}</span>
-          </div>
-          <div className="flex justify-between text-white">
-            <span>Profit</span>
-            <span className="font-bold text-green-400">${data.totalProfit?.toFixed(2) || '0.00'}</span>
-          </div>
-          <div className="flex justify-between text-white">
-            <span>Dues</span>
-            <span className="font-bold text-yellow-400">${data.totalDues?.toFixed(2) || '0.00'}</span>
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
+      {cards.map((card, index) => (
+        <div
+          key={index}
+          className="bg-gradient-to-br p-4 rounded-lg shadow-lg hover:shadow-xl transition-shadow duration-300"
+          style={{
+            background: `linear-gradient(135deg, var(--tw-gradient-stops))`,
+            backgroundImage: `linear-gradient(135deg, ${card.color.split(' ')[0]}, ${card.color.split(' ')[1]})`
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-white/90">{card.title}</p>
+              <p className="text-2xl font-bold text-white mt-1">{card.value}</p>
+            </div>
+            <div className="text-4xl">{card.icon}</div>
           </div>
         </div>
-      </div>
-
-      {/* Purchases Card */}
-      <div className="flex-1 bg-gray-800 rounded-xl p-5 w-full ">
-        <div className="flex justify-between items-start mb-4">
-          <h3 className="text-white text-lg font-semibold">Purchases</h3>
-          <span className="text-gray-400 text-sm">Total</span>
-        </div>
-
-        <div className="space-y-3">
-          <div className="flex justify-between text-white">
-            <span>Total Spent</span>
-            <span className="font-bold">${data.totalPurchasesMoney?.toFixed(2) || '0.00'}</span>
-          </div>
-          <div className="flex justify-between text-white">
-            <span>Quantity Bought</span>
-            <span className="font-bold">{data.totalPurchaseQuantity || 0}</span>
-          </div>
-        </div>
-      </div>
+      ))}
     </div>
   );
 };

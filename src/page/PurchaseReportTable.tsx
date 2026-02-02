@@ -1,44 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useGetPurchaseReportQuery } from '../redux/api/dashboard/dashBoardApi';
 
 // Define types
-interface Purchase {
-  id: string;
-  supplierName: string;
-  productId: string;
-  quantity: number;
-  price: number;
-  total: number;
-  date: string;
-}
-
-interface PurchasesSummary {
-  quantity: number;
-  total: number;
-}
-
-interface PaginationData {
-  page: number;
-  totalPages: number;
-  totalPurchasesCount: number;
-}
-
-interface PurchasesResponseData {
-  purchases: Purchase[];
-  totalPurchasesCount: number;
-  page: number;
-  totalPages: number;
-  purchasesData: {
-    _sum: PurchasesSummary;
-  };
-}
-
-interface PurchasesApiResponse {
-  statusCode: number;
-  success: boolean;
-  message: string;
-  data: PurchasesResponseData;
-}
 
 interface Filters {
   startDate: string;
@@ -48,30 +11,19 @@ interface Filters {
 }
 
 const PurchaseReportTable: React.FC = () => {
-  const [purchasesData, setPurchasesData] = useState<Purchase[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [pagination, setPagination] = useState<PaginationData>({
-    page: 1,
-    totalPages: 1,
-    totalPurchasesCount: 0
-  });
   const [filters, setFilters] = useState<Filters>({
     startDate: '',
     endDate: '',
     productId: '',
     supplierName: ''
   });
-  const [summary, setSummary] = useState<PurchasesSummary>({
-    quantity: 0,
-    total: 0
-  });
+  const [page, setPage] = useState(1);
 
   // Initialize dates to current year if not set
   useEffect(() => {
     const currentDate = new Date();
     const currentYear = currentDate.getFullYear();
-    
+
     setFilters(prev => ({
       ...prev,
       startDate: prev.startDate || `${currentYear}-01-01`,
@@ -79,38 +31,34 @@ const PurchaseReportTable: React.FC = () => {
     }));
   }, []);
 
-  // Fetch purchase data
-  const fetchPurchasesData = async () => {
-    setLoading(true);
-    try {
-      const params = {
-        startDate: filters.startDate,
-        endDate: filters.endDate,
-        productId: filters.productId || undefined,
-        supplierName: filters.supplierName || undefined,
-        page: pagination.page,
-        pageSize: 10 // Fixed page size per API design
-      };
-
-      // Replace with your actual API endpoint
-      const response = await axios.get<PurchasesApiResponse>('http://localhost:5000/product/getPurchasesWithPagination', { params });
-      
-      if (response.data.success) {
-        setPurchasesData(response.data.data.purchases);
-        setPagination({
-          page: response.data.data.page,
-          totalPages: response.data.data.totalPages,
-          totalPurchasesCount: response.data.data.totalPurchasesCount
-        });
-        setSummary(response.data.data.purchasesData._sum);
-      }
-    } catch (err) {
-      setError('Failed to fetch purchase data');
-      console.error('Error fetching purchase data:', err);
-    } finally {
-      setLoading(false);
-    }
+  // Format date for API (YYYY-MM-DD)
+  const formatDateForAPI = (dateString: string): string => {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    return date.toISOString().split('T')[0];
   };
+
+  // Build query parameters
+  const queryParams = {
+    startDate: formatDateForAPI(filters.startDate),
+    endDate: formatDateForAPI(filters.endDate),
+    productId: filters.productId || undefined,
+    supplierName: filters.supplierName || undefined,
+    page: page,
+    pageSize: 10
+  };
+
+  // Fetch data using RTK Query
+  const { data, isLoading, error, refetch } = useGetPurchaseReportQuery(queryParams, {
+    skip: !filters.startDate || !filters.endDate,
+    refetchOnMountOrArgChange: true
+  });
+
+  // Extract data from RTK Query response
+  const purchasesData = data?.data?.purchases || [];
+  const totalPurchasesCount = data?.data?.totalPurchasesCount || 0;
+  const totalPages = data?.data?.totalPages || 1;
+  const summary = data?.data?.purchasesData || { quantity: 0, total: 0 };
 
   // Handle filter changes
   const handleFilterChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -119,31 +67,35 @@ const PurchaseReportTable: React.FC = () => {
       ...prev,
       [name]: value
     }));
+    setPage(1); // Reset to first page when filters change
   };
 
   // Handle pagination
   const handlePageChange = (newPage: number) => {
-    if (newPage >= 1 && newPage <= pagination.totalPages) {
-      setPagination(prev => ({ ...prev, page: newPage }));
+    if (newPage >= 1 && newPage <= totalPages) {
+      setPage(newPage);
     }
   };
 
   // Handle search/apply filters
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setPagination(prev => ({ ...prev, page: 1 }));
-    fetchPurchasesData();
+    setPage(1);
+    refetch(); // Force refetch with new parameters
   };
 
   // Reset filters
   const resetFilters = () => {
+    const currentDate = new Date();
+    const currentYear = currentDate.getFullYear();
+
     setFilters({
-      startDate: '',
-      endDate: '',
+      startDate: `${currentYear}-01-01`,
+      endDate: `${currentYear}-12-31`,
       productId: '',
       supplierName: ''
     });
-    setPagination(prev => ({ ...prev, page: 1 }));
+    setPage(1);
   };
 
   // Format date for display
@@ -161,19 +113,7 @@ const PurchaseReportTable: React.FC = () => {
     }).format(amount);
   };
 
-  // Load data on component mount and when pagination changes
-  useEffect(() => {
-    fetchPurchasesData();
-  }, [pagination.page]);
-
-  // Re-fetch when filters change
-  useEffect(() => {
-    if (filters.startDate && filters.endDate) {
-      fetchPurchasesData();
-    }
-  }, [filters]);
-
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="flex justify-center items-center h-64">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-blue-500"></div>
@@ -184,7 +124,7 @@ const PurchaseReportTable: React.FC = () => {
   if (error) {
     return (
       <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-        {error}
+        Failed to fetch purchase data. Please try again.
       </div>
     );
   }
@@ -265,7 +205,7 @@ const PurchaseReportTable: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-gray-800 p-4 rounded-lg">
           <h3 className="text-sm font-medium text-gray-400 mb-1">Total Purchases</h3>
-          <p className="text-2xl font-bold">{pagination.totalPurchasesCount}</p>
+          <p className="text-2xl font-bold">{totalPurchasesCount}</p>
         </div>
         <div className="bg-gray-800 p-4 rounded-lg">
           <h3 className="text-sm font-medium text-gray-400 mb-1">Total Quantity</h3>
@@ -299,11 +239,11 @@ const PurchaseReportTable: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-700">
-              {purchasesData.map((purchase) => (
-                <tr key={purchase.id} className="hover:bg-gray-700 transition-colors duration-150">
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">{purchase.id.substring(0, 8)}...</td>
+              {purchasesData.map((purchase: any) => (
+                <tr key={purchase.id || Math.random()} className="hover:bg-gray-700 transition-colors duration-150">
+                  <td className="px-6 py-4 whitespace-nowrap text-sm">{purchase.id?.substring(0, 8) || 'N/A'}...</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm">{purchase.supplierName}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">{purchase.productId.substring(0, 8)}...</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm">{purchase.productId?.substring(0, 8) || 'N/A'}...</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm">{purchase.quantity}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm">{formatCurrency(purchase.price)}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm">{formatCurrency(purchase.total)}</td>
@@ -316,32 +256,32 @@ const PurchaseReportTable: React.FC = () => {
       </div>
 
       {/* Pagination */}
-      {pagination.totalPages > 1 && (
+      {totalPages > 1 && (
         <div className="mt-6 flex items-center justify-between">
           <div className="text-sm text-gray-400">
-            Showing {(pagination.page - 1) * 10 + 1} to {Math.min(pagination.page * 10, pagination.totalPurchasesCount)} of {pagination.totalPurchasesCount} entries
+            Showing {(page - 1) * 10 + 1} to {Math.min(page * 10, totalPurchasesCount)} of {totalPurchasesCount} entries
           </div>
           <div className="flex items-center space-x-2">
             <button
-              onClick={() => handlePageChange(pagination.page - 1)}
-              disabled={pagination.page === 1}
-              className={`px-3 py-1 rounded ${pagination.page === 1 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600'}`}
+              onClick={() => handlePageChange(page - 1)}
+              disabled={page === 1}
+              className={`px-3 py-1 rounded ${page === 1 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600'}`}
             >
               Previous
             </button>
-            {[...Array(pagination.totalPages)].map((_, i) => (
+            {[...Array(totalPages)].map((_, i) => (
               <button
                 key={i + 1}
                 onClick={() => handlePageChange(i + 1)}
-                className={`px-3 py-1 rounded ${pagination.page === i + 1 ? 'bg-blue-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}
+                className={`px-3 py-1 rounded ${page === i + 1 ? 'bg-blue-600 text-white' : 'bg-gray-700 hover:bg-gray-600'}`}
               >
                 {i + 1}
               </button>
             ))}
             <button
-              onClick={() => handlePageChange(pagination.page + 1)}
-              disabled={pagination.page === pagination.totalPages}
-              className={`px-3 py-1 rounded ${pagination.page === pagination.totalPages ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600'}`}
+              onClick={() => handlePageChange(page + 1)}
+              disabled={page === totalPages}
+              className={`px-3 py-1 rounded ${page === totalPages ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-gray-700 hover:bg-gray-600'}`}
             >
               Next
             </button>

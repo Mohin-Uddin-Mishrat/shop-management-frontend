@@ -10,43 +10,10 @@ import {
   ResponsiveContainer,
   Area,
 } from "recharts";
-import axios from 'axios';
 import { DashboardCards } from "./card";
+import { useGetSalesPurchaseReportQuery } from '../redux/api/dashboard/dashBoardApi';
 
 // Define types
-interface ApiResponse {
-  statusCode: number;
-  success: boolean;
-  message: string;
-  data: {
-    dates: string[];
-    salesData: number[];
-    purchasesData: number[];
-    totalSalesMoney: number;
-    totalSaleQuantity: number;
-    totalPurchaseQuantity: number;
-    totalProfit: number;
-    totalDues: number;
-    totalPurchasesMoney: number;
-    result: [
-      {
-        _sum: {
-          total: number;
-          profit: number;
-          due: number;
-          quantity: number;
-        }
-      },
-      {
-        _sum: {
-          total: number;
-          quantity: number;
-        }
-      }
-    ];
-  };
-}
-
 interface ChartDataPoint {
   date: string;
   sales: number;
@@ -60,9 +27,6 @@ interface Filters {
 }
 
 export default function SalesPurchaseChart() {
-  const [chartData, setChartData] = useState<ChartDataPoint[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>({
     startDate: '',
     endDate: '',
@@ -74,7 +38,7 @@ export default function SalesPurchaseChart() {
     const currentDate = new Date();
     const currentYear = currentDate.getFullYear();
     const currentMonth = String(currentDate.getMonth() + 1).padStart(2, '0');
-    
+
     setFilters(prev => ({
       ...prev,
       startDate: prev.startDate || `${currentYear}-${currentMonth}-01`,
@@ -82,41 +46,39 @@ export default function SalesPurchaseChart() {
     }));
   }, []);
 
-  // Fetch chart data
-  const fetchChartData = async () => {
-    setLoading(true);
-    try {
-      const params = {
-        startDate: filters.startDate,
-        endDate: filters.endDate,
-        productId: filters.productId || undefined
-      };
-
-      // Replace with your actual API endpoint
-      const response = await axios.get<ApiResponse>('http://localhost:5000/product/generate-report', { params });
-      
-      if (response.data.success) {
-        const { dates, salesData, purchasesData } = response.data.data;
-
-        // Transform data for Recharts
-        const formattedData = dates.map((date: string, index: number) => ({
-          date: new Date(date).toLocaleDateString("en-US", {
-            month: "short",
-            day: "numeric",
-          }),
-          sales: salesData[index],
-          purchases: purchasesData[index],
-        }));
-
-        setChartData(formattedData);
-      }
-    } catch (err) {
-      setError('Failed to fetch chart data');
-      console.error('Error fetching chart data:', err);
-    } finally {
-      setLoading(false);
-    }
+  // Format date for API (YYYY-MM-DD)
+  const formatDateForAPI = (dateString: string): string => {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    return date.toISOString().split('T')[0];
   };
+
+  // Build query parameters
+  const queryParams = {
+    startDate: formatDateForAPI(filters.startDate),
+    endDate: formatDateForAPI(filters.endDate),
+    productId: filters.productId || undefined
+  };
+
+  // Fetch data using RTK Query
+  const { data, isLoading, error, refetch } = useGetSalesPurchaseReportQuery(queryParams, {
+    skip: !filters.startDate || !filters.endDate,
+    refetchOnMountOrArgChange: true
+  });
+
+  // Transform data for Recharts
+  const chartData: ChartDataPoint[] = React.useMemo(() => {
+    if (!data?.data?.dates || !data?.data?.salesData || !data?.data?.purchasesData) return [];
+
+    return data.data.dates.map((date: string, index: number) => ({
+      date: new Date(date).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+      }),
+      sales: data.data.salesData[index],
+      purchases: data.data.purchasesData[index],
+    }));
+  }, [data]);
 
   // Handle filter changes
   const handleFilterChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -130,7 +92,7 @@ export default function SalesPurchaseChart() {
   // Apply filters
   const applyFilters = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchChartData();
+    refetch();
   };
 
   // Reset filters
@@ -138,19 +100,14 @@ export default function SalesPurchaseChart() {
     const currentDate = new Date();
     const currentYear = currentDate.getFullYear();
     const currentMonth = String(currentDate.getMonth() + 1).padStart(2, '0');
-    
+
     setFilters({
       startDate: `${currentYear}-${currentMonth}-01`,
       endDate: `${currentYear}-${currentMonth}-31`,
       productId: ''
     });
-    fetchChartData();
+    refetch();
   };
-
-  // Load data on mount and when filters change
-  useEffect(() => {
-    fetchChartData();
-  }, []);
 
   // Custom tooltip to deduplicate entries
   const CustomTooltip = ({ active, label, payload }: any) => {
@@ -216,7 +173,7 @@ export default function SalesPurchaseChart() {
     );
   };
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="w-full p-8 flex justify-center items-center h-64">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-blue-500"></div>
@@ -227,7 +184,7 @@ export default function SalesPurchaseChart() {
   if (error) {
     return (
       <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-        {error}
+        Failed to fetch chart data. Please try again.
       </div>
     );
   }
@@ -291,11 +248,21 @@ export default function SalesPurchaseChart() {
           </form>
         </div>
 
+        {/* Totals Section - Pass data to DashboardCards */}
+        <DashboardCards
+          totalSalesMoney={data?.data?.totalSalesMoney || 0}
+          totalSaleQuantity={data?.data?.totalSaleQuantity || 0}
+          totalPurchaseQuantity={data?.data?.totalPurchaseQuantity || 0}
+          totalProfit={data?.data?.totalProfit || 0}
+          totalDues={data?.data?.totalDues || 0}
+          totalPurchasesMoney={data?.data?.totalPurchasesMoney || 0}
+        />
+
         {/* Chart Container */}
         <div
           className="rounded-lg p-4 w-full overflow-hidden"
           style={{
-            height: "66vh",
+            height: "60vh",
             background: "linear-gradient(135deg, #2c2f36 0%, #1e2127 100%)",
             borderRadius: 12,
             overflow: "hidden",
@@ -395,9 +362,6 @@ export default function SalesPurchaseChart() {
             </LineChart>
           </ResponsiveContainer>
         </div>
-
-        {/* Totals Section */}
-        <DashboardCards />
       </div>
     </div>
   );
